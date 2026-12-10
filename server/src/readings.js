@@ -7,7 +7,7 @@ const slots = {
   3: 'After lunch',
   4: 'After dinner',
 };
-const readingFields = 'id, reading_date::text AS date, slot, value';
+const readingFields = "id, to_char(reading_date, 'YYYY-MM-DD') AS date, slot, value";
 
 export function validateReading(body, today) {
   const { date, slot, value } = body ?? {};

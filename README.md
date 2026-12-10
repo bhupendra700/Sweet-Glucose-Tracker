@@ -1,21 +1,40 @@
 # Sweety Glucose Tracker
 
-Sweety lets a patient record a blood glucose value for each of four daily time slots. Accounts and readings are stored in PostgreSQL and served through an Express API.
+Sweety is a personal blood glucose log. Each account can save up to four readings per day and view daily, month-to-date, and previous-month reports. The app uses React, Express, and PostgreSQL.
 
-## Run the API
+## Setup
 
-1. Install Node.js 22 or later and PostgreSQL.
-2. Create an empty PostgreSQL database named `sweety` with `createdb -U postgres sweety` or pgAdmin.
-3. In `server/`, copy `.env.example` to `.env` and set `DATABASE_URL` to your database's connection string.
-4. Run these commands from `server/`.
+Install Node.js 22.12 or newer and PostgreSQL. Create a database called `sweety` with pgAdmin or with `createdb -U postgres sweety`.
+
+Copy [server/.env.example](server/.env.example) to `server/.env` and replace `DATABASE_URL` with your PostgreSQL connection string. Run these commands from the project root.
 
 ```sh
+cd server
 npm ci
 npm run db:setup
+npm run db:seed
 npm run dev
 ```
 
-The API listens at `http://localhost:3000/api` by default.
+In a second terminal, from the project root, run the frontend.
+
+```sh
+cd client
+npm ci
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173). Sign up with your own account or use the demo login `demo@example.test` with password `sweety-demo`. The seed creates synthetic readings for the current day, current month, and previous month. You can run it again without duplicating readings.
+
+The Vite dev server proxies API calls to port 3000 by default. If you change the server's `PORT`, set `PORT` to the same value in the terminal running Vite.
+
+To run from one terminal after setup, run `npm run build` in `client/` and `npm start` in `server/`. Express serves the built UI and API together at [http://localhost:3000](http://localhost:3000). Use `NODE_ENV=production` behind HTTPS to enable secure session cookies.
+
+## Demo screenshots
+
+| Daily report | Previous-month report |
+| --- | --- |
+| ![Daily report with three synthetic readings and the add-reading form](docs/screenshots/daily.png) | ![Previous-month report with the minimum, maximum, average and reading count](docs/screenshots/previous-month.png) |
 
 ## API
 
@@ -29,14 +48,16 @@ The API listens at `http://localhost:3000/api` by default.
 | POST | `/api/readings` | Add a reading using `date`, `slot` and `value`. |
 | PUT | `/api/readings/:id` | Update one of your readings using the same fields. |
 | DELETE | `/api/readings/:id` | Delete one of your readings. |
+| GET | `/api/reports` | Get all three report periods for `?date=YYYY-MM-DD`. If omitted, the date defaults to today. |
 
-Dates use `YYYY-MM-DD`. Slots 1 through 4 are morning fasting, after breakfast, after lunch and after dinner. Send the glucose value in mg/dl as a whole number.
+Dates use `YYYY-MM-DD`. Slots 1–4 are morning fasting, after breakfast, after lunch, and after dinner. Send glucose values in mg/dL as whole numbers between 40 and 600.
 
 ## Tests
 
-Run `npm test` from `server/`. For API integration tests, set `TEST_DATABASE_URL` in `server/.env` to a PostgreSQL database where the connected user can create schemas. The tests create and remove an isolated schema on each run.
+Run `npm test` from `server/`. For the PostgreSQL API tests, set `TEST_DATABASE_URL` in `server/.env` to a PostgreSQL database whose user can create schemas. These tests create and remove their own schema. The test run identifies which integration tests were skipped if the URL is unset.
 
 ## Notes
 
-- `APP_TIME_ZONE` sets the calendar used to validate future dates and defaults to `Asia/Kolkata`.
-- PostgreSQL enforces one reading per slot per date per patient. The four supported slots also enforce the daily limit when requests arrive at the same time.
+- `APP_TIME_ZONE` controls the calendar day and defaults to `Asia/Kolkata`. Month-to-date ends on the date selected in the report, and previous month covers the complete prior calendar month.
+- A database constraint keeps each slot unique per account and date, including when two requests arrive at the same time.
+- With more time I'd add a trend chart and automated browser tests for the main flows.

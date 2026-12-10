@@ -6,6 +6,16 @@ import { test } from 'node:test';
 import bcrypt from 'bcrypt';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
+import { reportRanges } from '../src/reports.js';
+
+test('report ranges handle the previous year and leap day', () => {
+  assert.deepEqual(reportRanges('2026-01-15'), {
+    daily: { start: '2026-01-15', end: '2026-01-15' },
+    monthToDate: { start: '2026-01-01', end: '2026-01-15' },
+    previousMonth: { start: '2025-12-01', end: '2025-12-31' },
+  });
+  assert.equal(reportRanges('2024-03-01').previousMonth.end, '2024-02-29');
+});
 
 const connectionString = process.env.TEST_DATABASE_URL;
 
@@ -110,5 +120,43 @@ test('API with PostgreSQL', { skip: !connectionString && 'Set TEST_DATABASE_URL 
     })).status, 404);
     assert.equal((await request('/auth/logout', { method: 'POST', cookie: secondCookie })).status, 204);
     assert.equal((await request('/auth/me', { cookie: secondCookie })).status, 401);
+  });
+
+  await t.test('reports are scoped to the patient and the exact selected periods', async () => {
+    for (const [date, slot, value] of [
+      ['2026-10-31', 1, 599],
+      ['2026-11-01', 1, 81],
+      ['2026-11-30', 1, 100],
+      ['2026-12-01', 1, 85],
+      ['2026-12-08', 1, 95],
+      ['2026-12-08', 4, 120],
+    ]) {
+      const added = await request('/readings', {
+        method: 'POST', cookie: firstCookie, body: { date, slot, value },
+      });
+      assert.equal(added.status, 201);
+    }
+    const response = await request('/reports?date=2026-12-08', { cookie: firstCookie });
+    assert.equal(response.status, 200);
+    const report = await response.json();
+    assert.equal(report.today, '2026-12-09');
+    assert.deepEqual(report.daily.readings.map(({ slot, value }) => [slot, value]), [[1, 95], [4, 120]]);
+    const { readings, ...daily } = report.daily;
+    assert.deepEqual(daily, {
+      start: '2026-12-08', end: '2026-12-08', count: 2, lowest: 95, highest: 120, average: 107.5,
+    });
+    assert.deepEqual(report.monthToDate, {
+      start: '2026-12-01', end: '2026-12-08', count: 3, lowest: 85, highest: 120, average: 100,
+    });
+    assert.deepEqual(report.previousMonth, {
+      start: '2026-11-01', end: '2026-11-30', count: 2, lowest: 81, highest: 100, average: 90.5,
+    });
+    const otherCookie = await login('second@example.test', password);
+    const otherReport = await request('/reports?date=2026-12-08', { cookie: otherCookie });
+    assert.deepEqual((await otherReport.json()).daily, {
+      start: '2026-12-08', end: '2026-12-08', count: 0, lowest: null, highest: null, average: null, readings: [],
+    });
+    assert.equal((await request('/reports?date=2026-12-10', { cookie: firstCookie })).status, 400);
+    assert.equal((await request('/reports')).status, 401);
   });
 });

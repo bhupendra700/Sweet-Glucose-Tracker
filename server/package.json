@@ -8,6 +8,7 @@
   },
   "scripts": {
     "db:setup": "node --env-file-if-exists=.env scripts/setup-db.js",
+    "db:seed": "node --env-file-if-exists=.env scripts/seed-db.js",
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
     "start": "node --env-file-if-exists=.env src/server.js",
     "test": "node --env-file-if-exists=.env --test"

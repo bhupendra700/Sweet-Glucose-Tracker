@@ -3,11 +3,13 @@ import express from 'express';
 import { authRouter, requireUser } from './auth.js';
 import { dateInZone } from './dates.js';
 import { readingsRouter } from './readings.js';
+import { reportsRouter } from './reports.js';
 
 export function createApp(db, {
   timeZone = 'Asia/Kolkata',
   secureCookies = false,
   now = () => new Date(),
+  clientDirectory,
 } = {}) {
   const app = express();
   const today = () => dateInZone(now(), timeZone);
@@ -22,6 +24,8 @@ export function createApp(db, {
 
   app.use('/api/auth', authRouter(db, { secureCookies }));
   app.use('/api/readings', requireUser(db), readingsRouter(db, today));
+  app.use('/api/reports', requireUser(db), reportsRouter(db, today));
+  if (clientDirectory) app.use(express.static(clientDirectory));
   app.use((_req, res) => res.status(404).json({ error: 'Route not found.' }));
   app.use((error, _req, res, _next) => {
     if (error.type === 'entity.parse.failed') {
