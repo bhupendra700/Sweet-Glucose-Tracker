@@ -2,6 +2,8 @@
 
 Sweety is a personal blood glucose log built with React, Express, and PostgreSQL. Patients can save up to four readings per day, browse their reading history, and review daily and monthly reports. Doctors can view reports for their assigned patients.
 
+[Feature demos](#feature-demos) · [Docker Compose](#run-with-docker-compose) · [Frontend and backend tests](#tests)
+
 ## Run with Docker Compose
 
 From the project root, start the app and PostgreSQL, then load the demo accounts.
@@ -50,8 +52,6 @@ To run from one terminal after setup, run `npm run build` in `client/` and `npm 
 
 The development seed assigns the demo patient to the demo doctor and creates synthetic readings. You can run it again without duplicating readings or assignments.
 
-Patients can page through all recorded readings in **Reading history**. The **Month to date** and **Previous month** tabs plot the average glucose value for each day with readings. **View chart data** shows the same points in a table.
-
 ### Managing doctor assignments
 
 Signup creates patient accounts. To grant doctor access, register a dedicated account and run the following as a database operator. Replace the two example emails with the existing doctor and patient account emails.
@@ -71,11 +71,31 @@ COMMIT;
 
 Delete an assignment from `doctor_patients` to revoke access. Doctor reports are read-only, and the server checks the assignment on each request.
 
-## Demo screenshots
+## Feature demos
 
-| Daily report | Previous-month report |
-| --- | --- |
-| ![Daily report with three synthetic readings and the add-reading form](docs/screenshots/daily.png) | ![Previous-month report with summary statistics and a daily average line chart](docs/screenshots/previous-month.png) |
+These screenshots use synthetic readings from the [demo accounts](#demo-accounts-and-reports).
+
+### Pagination
+
+**Reading history** shows ten readings per page. This screenshot shows the second page, reached using **Next** on page one.
+
+![Reading history on page 2 of 2, with four readings and Previous and Next controls](docs/screenshots/pagination.png)
+
+### Monthly chart
+
+The **Month to date** and **Previous month** tabs plot one average per day with readings. **View chart data** lists the plotted values in a table.
+
+![Previous-month report showing summary statistics and a line chart of daily glucose averages](docs/screenshots/previous-month.png)
+
+### Doctor role
+
+The doctor selects an **Assigned patient** and reviews that patient's readings and reports in a read-only view.
+
+![Doctor dashboard with Demo Patient selected, showing report statistics and daily readings](docs/screenshots/doctor-role.png)
+
+### Daily tracker
+
+![Patient dashboard showing the daily report, three glucose readings, and the add-reading form](docs/screenshots/daily.png)
 
 ## API
 
@@ -100,7 +120,7 @@ When `page` or `limit` is supplied, the readings endpoint includes a `pagination
 
 Run `npm test` from `server/`. For the PostgreSQL API tests, set `TEST_DATABASE_URL` in `server/.env` to a PostgreSQL database whose user can create schemas. These tests create and remove their own schema. The test run identifies which integration tests were skipped if the URL is unset.
 
-Run `npm test` from `client/` for the React Testing Library tests of the reading form.
+Run `npm test` from `client/` for the [React Testing Library tests](client/test/readings.test.jsx). They cover adding and editing readings, invalid values, and duplicate time slots.
 
 ## Notes
 
