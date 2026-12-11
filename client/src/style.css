@@ -45,7 +45,7 @@ h2 { font-size: 1.18rem; line-height: 1.25; letter-spacing: -.024em; }
 .dashboard-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(270px, 320px);
-  grid-template-areas: "report entry" "daily entry";
+  grid-template-areas: "report entry" "daily entry" "history history";
   gap: 20px;
   align-items: start;
 }
@@ -59,6 +59,18 @@ h2 { font-size: 1.18rem; line-height: 1.25; letter-spacing: -.024em; }
 .report-card { grid-area: report; }
 .entry-card { grid-area: entry; }
 .daily-card { grid-area: daily; }
+.history-card { grid-area: history; }
+.history-state { margin-top: 14px; }
+.history-state button, .patient-picker .secondary { margin-top: 8px; }
+.history-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin-top: 14px; }
+.history-pages .subtle { margin: 0; }
+.monthly-chart { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.monthly-chart h3 { font-size: 1rem; margin: 0; }
+.chart-canvas { position: relative; height: 230px; margin-block: 12px; overflow: hidden; }
+.monthly-chart summary { color: var(--green); font-size: .86rem; font-weight: 650; cursor: pointer; }
+.patient-picker { margin-bottom: 20px; }
+.patient-picker .field { max-width: 360px; }
+.dashboard-grid.doctor-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "report" "daily"; }
 .section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .subtle { color: var(--muted); margin-top: 5px; font-size: .9rem; }
 .periods { display: flex; gap: 5px; flex-wrap: wrap; padding: 4px; background: #eff4f0; border-radius: 10px; margin-block: 20px 17px; }
@@ -149,7 +161,7 @@ tbody tr:last-child > * { border-bottom: 0; }
 
 @media (max-width: 800px) {
   .shell { width: calc(100% - 32px); }
-  .dashboard-grid { grid-template-columns: 1fr; grid-template-areas: "report" "entry" "daily"; gap: 14px; }
+  .dashboard-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "report" "entry" "daily" "history"; gap: 14px; }
   .dashboard { padding-top: 20px; }
 }
 @media (max-width: 550px) {

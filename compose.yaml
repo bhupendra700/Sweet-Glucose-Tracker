@@ -1,0 +1,34 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: sweety
+      POSTGRES_USER: sweety
+      POSTGRES_PASSWORD: sweety-local
+    volumes:
+      - sweety-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sweety", "-d", "sweety"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  app:
+    build: .
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://sweety:sweety-local@db:5432/sweety
+      APP_TIME_ZONE: ${APP_TIME_ZONE:-Asia/Kolkata}
+      NODE_ENV: development
+    ports:
+      - "127.0.0.1:${SWEETY_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  sweety-data:

@@ -71,7 +71,9 @@ test('API with PostgreSQL', { skip: !connectionString && 'Set TEST_DATABASE_URL 
     })).status, 401);
     firstCookie = await login(patient.email.toUpperCase(), password);
     const response = await request('/auth/me', { cookie: firstCookie });
-    assert.deepEqual((await response.json()).user, { id: 1, name: patient.name, email: patient.email });
+    assert.deepEqual((await response.json()).user, {
+      id: 1, name: patient.name, email: patient.email, role: 'patient',
+    });
   });
 
   await t.test('rejects duplicate and fifth daily readings and lets owners edit or delete', async () => {
@@ -151,6 +153,14 @@ test('API with PostgreSQL', { skip: !connectionString && 'Set TEST_DATABASE_URL 
     assert.deepEqual(report.previousMonth, {
       start: '2026-11-01', end: '2026-11-30', count: 2, lowest: 81, highest: 100, average: 90.5,
     });
+    assert.deepEqual(report.trends.monthToDate, [
+      { date: '2026-12-01', average: 85, count: 1 },
+      { date: '2026-12-08', average: 107.5, count: 2 },
+    ]);
+    assert.deepEqual(report.trends.previousMonth, [
+      { date: '2026-11-01', average: 81, count: 1 },
+      { date: '2026-11-30', average: 100, count: 1 },
+    ]);
     const otherCookie = await login('second@example.test', password);
     const otherReport = await request('/reports?date=2026-12-08', { cookie: otherCookie });
     assert.deepEqual((await otherReport.json()).daily, {
@@ -158,5 +168,60 @@ test('API with PostgreSQL', { skip: !connectionString && 'Set TEST_DATABASE_URL 
     });
     assert.equal((await request('/reports?date=2026-12-10', { cookie: firstCookie })).status, 400);
     assert.equal((await request('/reports')).status, 401);
+  });
+
+  await t.test('paginates newest readings in stable slot order and validates the page parameters', async () => {
+    const fetchPage = (query) => request(`/readings?${query}`, { cookie: firstCookie });
+    const first = await fetchPage('page=1&limit=2');
+    const second = await fetchPage('page=2&limit=2');
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    const firstPage = await first.json();
+    const secondPage = await second.json();
+    assert.deepEqual(firstPage.pagination, { page: 1, limit: 2, total: 9, totalPages: 5 });
+    assert.deepEqual(firstPage.readings.map(({ date, slot }) => [date, slot]), [['2026-12-09', 2], ['2026-12-09', 3]]);
+    assert.deepEqual(secondPage.readings.map(({ date, slot }) => [date, slot]), [['2026-12-09', 4], ['2026-12-08', 1]]);
+
+    const filtered = await fetchPage('date=2026-12-08&page=2&limit=1');
+    const result = await filtered.json();
+    assert.deepEqual(result.pagination, { page: 2, limit: 1, total: 2, totalPages: 2 });
+    assert.deepEqual(result.readings.map(({ slot }) => slot), [4]);
+    const pastEnd = await fetchPage('page=9&limit=2');
+    assert.deepEqual(await pastEnd.json(), { readings: [], pagination: { page: 9, limit: 2, total: 9, totalPages: 5 } });
+    for (const query of ['page=0', 'page=1.2', 'page=1&page=2', 'limit=101']) {
+      assert.equal((await fetchPage(query)).status, 400);
+    }
+  });
+
+  await t.test('doctors get read-only reports for assigned patients and cannot self-register as doctors', async () => {
+    const email = 'doctor@example.test';
+    const signup = await request('/auth/signup', {
+      method: 'POST', body: { name: 'Doctor Fixture', email, password, role: 'doctor' },
+    });
+    const { user } = await signup.json();
+    assert.equal(user.role, 'patient');
+    const cookie = await login(email, password);
+    assert.equal((await request('/doctor/patients', { cookie })).status, 403);
+    assert.equal((await request('/reports?patientId=1', { cookie })).status, 403);
+
+    await db.query('UPDATE users SET role = $1 WHERE id = $2', ['doctor', user.id]);
+    assert.deepEqual(await (await request('/doctor/patients', { cookie })).json(), { patients: [] });
+    assert.equal((await request('/reports?patientId=1', { cookie })).status, 404);
+    await db.query('INSERT INTO doctor_patients (doctor_id, patient_id) VALUES ($1, $2)', [user.id, 1]);
+
+    const patients = await request('/doctor/patients', { cookie });
+    assert.deepEqual(await patients.json(), { patients: [{ id: 1, name: patient.name }] });
+    const report = await request('/reports?patientId=1&date=2026-12-08', { cookie });
+    assert.equal(report.status, 200);
+    assert.equal((await report.json()).daily.count, 2);
+    const { rows: [other] } = await db.query('SELECT id FROM users WHERE email = $1', ['second@example.test']);
+    assert.equal((await request(`/reports?patientId=${other.id}`, { cookie })).status, 404);
+    assert.equal((await request('/reports?patientId=1&patientId=2', { cookie })).status, 400);
+
+    for (const [method, path] of [['GET', '/readings'], ['POST', '/readings'], ['PUT', '/readings/1'], ['DELETE', '/readings/1']]) {
+      assert.equal((await request(path, { method, cookie })).status, 403);
+    }
+    await db.query('DELETE FROM doctor_patients WHERE doctor_id = $1', [user.id]);
+    assert.equal((await request('/reports?patientId=1', { cookie })).status, 404);
   });
 });

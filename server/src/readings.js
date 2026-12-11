@@ -29,13 +29,35 @@ export function readingsRouter(db, today) {
     if (req.query.date !== undefined && !isDate(req.query.date)) {
       return res.status(400).json({ error: 'Enter a valid date.' });
     }
-    const { rows } = await db.query(
-      `SELECT ${readingFields} FROM readings
-       WHERE user_id = $1 AND ($2::date IS NULL OR reading_date = $2)
-       ORDER BY reading_date DESC, slot`,
-      [req.user.id, req.query.date ?? null],
+    const { page: pageParam, limit: limitParam } = req.query;
+    const paginated = pageParam !== undefined || limitParam !== undefined;
+    const page = pageParam ?? '1';
+    const limit = limitParam ?? '20';
+    if (typeof page !== 'string' || !/^[1-9]\d{0,8}$/.test(page)
+      || typeof limit !== 'string' || !/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 100) {
+      return res.status(400).json({ error: 'Use a positive page number and a limit between 1 and 100.' });
+    }
+
+    const pageSize = paginated ? Number(limit) : null;
+    const { rows: [result] } = await db.query(
+      `WITH filtered AS NOT MATERIALIZED (
+         SELECT id, reading_date, slot, value FROM readings
+         WHERE user_id = $1 AND ($2::date IS NULL OR reading_date = $2)
+       ),
+       page_rows AS (
+         SELECT ${readingFields} FROM filtered ORDER BY reading_date DESC, slot
+         LIMIT $3::int OFFSET $4
+       )
+       SELECT COALESCE(json_agg(page_rows ORDER BY date DESC, slot), '[]') AS readings,
+              CASE WHEN $3::int IS NOT NULL THEN (SELECT count(*)::int FROM filtered) END AS total
+       FROM page_rows`,
+      [req.user.id, req.query.date ?? null, pageSize, (Number(page) - 1) * Number(limit)],
     );
-    return res.json({ readings: rows });
+    const { readings, total } = result;
+    return res.json(paginated ? {
+      readings,
+      pagination: { page: Number(page), limit: pageSize, total, totalPages: Math.ceil(total / pageSize) },
+    } : { readings });
   });
 
   router.post('/', async (req, res) => {

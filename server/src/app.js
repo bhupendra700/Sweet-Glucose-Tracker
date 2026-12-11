@@ -1,6 +1,7 @@
 import cookieParser from 'cookie-parser';
 import express from 'express';
-import { authRouter, requireUser } from './auth.js';
+import { authRouter, requireRole, requireUser } from './auth.js';
+import { doctorRouter } from './doctor.js';
 import { dateInZone } from './dates.js';
 import { readingsRouter } from './readings.js';
 import { reportsRouter } from './reports.js';
@@ -23,8 +24,9 @@ export function createApp(db, {
   });
 
   app.use('/api/auth', authRouter(db, { secureCookies }));
-  app.use('/api/readings', requireUser(db), readingsRouter(db, today));
+  app.use('/api/readings', requireUser(db), requireRole('patient'), readingsRouter(db, today));
   app.use('/api/reports', requireUser(db), reportsRouter(db, today));
+  app.use('/api/doctor', requireUser(db), requireRole('doctor'), doctorRouter(db));
   if (clientDirectory) app.use(express.static(clientDirectory));
   app.use((_req, res) => res.status(404).json({ error: 'Route not found.' }));
   app.use((error, _req, res, _next) => {

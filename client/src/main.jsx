@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from './api.js';
 import { Dashboard } from './Dashboard.jsx';
+import { DoctorDashboard } from './DoctorDashboard.jsx';
 import './style.css';
 
 function Brand() {
@@ -131,7 +132,9 @@ function App() {
         </div>
       </header>
       {error && <p className="shell error" role="alert">{error}</p>}
-      <Dashboard onSessionExpired={expireSession} />
+      {user.role === 'doctor'
+        ? <DoctorDashboard onSessionExpired={expireSession} />
+        : <Dashboard onSessionExpired={expireSession} />}
     </>
   );
 }

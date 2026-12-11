@@ -9,8 +9,8 @@ function hashToken(token) {
   return createHash('sha256').update(token).digest('hex');
 }
 
-function userDetails({ id, name, email }) {
-  return { id, name, email };
+function userDetails({ id, name, email, role }) {
+  return { id, name, email, role };
 }
 
 function authInput(body) {
@@ -27,7 +27,7 @@ export function requireUser(db) {
     if (!token) return res.status(401).json({ error: 'Please log in.' });
 
     const { rows: [user] } = await db.query(
-      `SELECT users.id, users.name, users.email
+      `SELECT users.id, users.name, users.email, users.role
        FROM sessions JOIN users ON users.id = sessions.user_id
        WHERE token_hash = $1 AND expires_at > now()`,
       [hashToken(token)],
@@ -35,6 +35,13 @@ export function requireUser(db) {
 
     if (!user) return res.status(401).json({ error: 'Please log in.' });
     req.user = user;
+    return next();
+  };
+}
+
+export function requireRole(role) {
+  return (req, res, next) => {
+    if (req.user.role !== role) return res.status(403).json({ error: 'This action is not available for your account.' });
     return next();
   };
 }
@@ -58,7 +65,7 @@ export function authRouter(db, { secureCookies }) {
     const passwordHash = await bcrypt.hash(password, 12);
     const { rows: [user] } = await db.query(
       `INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3)
-       ON CONFLICT (email) DO NOTHING RETURNING id, name, email`,
+       ON CONFLICT (email) DO NOTHING RETURNING id, name, email, role`,
       [name, email, passwordHash],
     );
     if (!user) return res.status(409).json({ error: 'That email address is already registered.' });
@@ -69,7 +76,7 @@ export function authRouter(db, { secureCookies }) {
   router.post('/login', async (req, res) => {
     const { email, password } = authInput(req.body);
     const { rows: [user] } = await db.query(
-      'SELECT id, name, email, password_hash FROM users WHERE email = $1',
+      'SELECT id, name, email, role, password_hash FROM users WHERE email = $1',
       [email],
     );
     if (!user || Buffer.byteLength(password) > 72 || !await bcrypt.compare(password, user.password_hash)) {

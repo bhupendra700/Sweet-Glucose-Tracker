@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { MonthlyChart } from './MonthlyChart.jsx';
+import { ReadingHistory } from './ReadingHistory.jsx';
+import { displayDate, slots } from './readingFormat.js';
 
-const slots = ['Morning (fasting)', 'After breakfast', 'After lunch', 'After dinner'];
 const periods = [
   ['daily', 'Daily'],
   ['monthToDate', 'Month to date'],
   ['previousMonth', 'Previous month'],
 ];
-const dateFormatter = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
-});
 
-function displayDate(date) {
-  return dateFormatter.format(new Date(`${date}T00:00:00Z`));
-}
-
-function Report({ report, period, onPeriod, selectedDate, today, onDate, error, retry }) {
+function Report({ report, period, onPeriod, selectedDate, today, onDate, error, retry, readOnly }) {
   const summary = report?.[period];
+  const trend = report?.trends?.[period];
   const metrics = summary && [
     ['Average', summary.average?.toFixed(1), true],
     ['Lowest', summary.lowest, true],
@@ -54,7 +50,7 @@ function Report({ report, period, onPeriod, selectedDate, today, onDate, error, 
       ) : !summary.count ? (
         <div className="empty" role="status">
           <strong>No readings in this period</strong>
-          <p>Choose another date or add a reading.</p>
+          <p>{readOnly ? 'Choose another date.' : 'Choose another date or add a reading.'}</p>
         </div>
       ) : (
         <dl className="metrics">
@@ -66,6 +62,7 @@ function Report({ report, period, onPeriod, selectedDate, today, onDate, error, 
           ))}
         </dl>
       )}
+      {trend?.length > 0 && !error && <MonthlyChart readings={trend} start={summary.start} end={summary.end} />}
     </section>
   );
 }
@@ -112,7 +109,7 @@ function ReadingForm({ editing, selectedDate, today, busy, error, notice, onSave
   );
 }
 
-function DailyReadings({ report, busy, onEdit, onDelete }) {
+function DailyReadings({ report, busy, onEdit, onDelete, readOnly }) {
   if (!report) return null;
   return (
     <section className="card daily-card" aria-labelledby="daily-heading">
@@ -125,20 +122,22 @@ function DailyReadings({ report, busy, onEdit, onDelete }) {
       </div>
       {report.daily.count === 0 ? <p className="empty">No readings saved for this day.</p> : (
         <table>
-          <thead><tr><th scope="col">Time slot</th><th scope="col">Glucose (mg/dL)</th><th scope="col">Actions</th></tr></thead>
+          <thead><tr><th scope="col">Time slot</th><th scope="col">Glucose (mg/dL)</th>
+            {!readOnly && <th scope="col">Actions</th>}
+          </tr></thead>
           <tbody>
             {report.daily.readings.map((reading) => (
               <tr key={reading.id}>
                 <th scope="row">{slots[reading.slot - 1]}</th>
                 <td>{reading.value}</td>
-                <td>
+                {!readOnly && <td>
                   <div className="row-actions">
                     <button className="text-button" type="button" disabled={busy} onClick={() => onEdit(reading)}
                       aria-label={`Edit ${slots[reading.slot - 1]} reading`}>Edit</button>
                     <button className="text-button danger" type="button" disabled={busy} onClick={() => onDelete(reading)}
                       aria-label={`Delete ${slots[reading.slot - 1]} reading`}>Delete</button>
                   </div>
-                </td>
+                </td>}
               </tr>
             ))}
           </tbody>
@@ -148,7 +147,8 @@ function DailyReadings({ report, busy, onEdit, onDelete }) {
   );
 }
 
-export function Dashboard({ onSessionExpired }) {
+export function GlucosePanels({ onSessionExpired, patientId }) {
+  const readOnly = patientId !== undefined;
   const [date, setDate] = useState('');
   const [period, setPeriod] = useState('daily');
   const [report, setReport] = useState(null);
@@ -162,16 +162,18 @@ export function Dashboard({ onSessionExpired }) {
   useEffect(() => {
     const controller = new AbortController();
     setReportError('');
-    const query = date ? `?date=${encodeURIComponent(date)}` : '';
-    api(`/reports${query}`, { signal: controller.signal })
-      .then(setReport)
+    const query = new URLSearchParams();
+    if (date) query.set('date', date);
+    if (readOnly) query.set('patientId', patientId);
+    api(query.size ? `/reports?${query}` : '/reports', { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setReport(data); })
       .catch((failure) => {
-        if (failure.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         if (failure.status === 401) onSessionExpired();
         else setReportError(failure.message);
       });
     return () => controller.abort();
-  }, [date, refresh, onSessionExpired]);
+  }, [date, patientId, readOnly, refresh, onSessionExpired]);
 
   const selectedDate = date || report?.date || '';
   const currentReport = report?.date === selectedDate ? report : null;
@@ -221,23 +223,31 @@ export function Dashboard({ onSessionExpired }) {
   }
 
   return (
+    <div className={readOnly ? 'dashboard-grid doctor-grid' : 'dashboard-grid'}>
+      <Report report={currentReport} period={period} onPeriod={setPeriod} selectedDate={selectedDate}
+        today={report?.today} error={reportError} retry={() => setRefresh((value) => value + 1)} readOnly={readOnly}
+        onDate={(value) => { setDate(value); setEditing(null); clearFormState(); }} />
+      {!readOnly && <ReadingForm editing={editing} selectedDate={selectedDate} today={report?.today} busy={busy}
+        error={formError} notice={notice} onSave={save}
+        onCancel={() => { setEditing(null); clearFormState(); }} />}
+      <DailyReadings report={reportError ? null : currentReport} busy={busy} onDelete={remove}
+        readOnly={readOnly} onEdit={(reading) => {
+          setEditing(reading);
+          clearFormState();
+        }} />
+      {!readOnly && <ReadingHistory refresh={refresh} onSessionExpired={onSessionExpired} />}
+    </div>
+  );
+}
+
+export function Dashboard({ onSessionExpired }) {
+  return (
     <main className="shell dashboard">
       <header className="page-heading">
         <h1>Glucose overview</h1>
         <p>Log readings and review your daily and monthly results.</p>
       </header>
-      <div className="dashboard-grid">
-        <Report report={currentReport} period={period} onPeriod={setPeriod} selectedDate={selectedDate}
-          today={report?.today} error={reportError} retry={() => setRefresh((value) => value + 1)}
-          onDate={(value) => { setDate(value); setEditing(null); clearFormState(); }} />
-        <ReadingForm editing={editing} selectedDate={selectedDate} today={report?.today} busy={busy}
-          error={formError} notice={notice} onSave={save}
-          onCancel={() => { setEditing(null); clearFormState(); }} />
-        <DailyReadings report={currentReport} busy={busy} onDelete={remove} onEdit={(reading) => {
-          setEditing(reading);
-          clearFormState();
-        }} />
-      </div>
+      <GlucosePanels onSessionExpired={onSessionExpired} />
     </main>
   );
 }
